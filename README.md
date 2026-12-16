@@ -2,55 +2,76 @@
 
 [English](README.md) · [Українська](README.uk.md)
 
-> Production-ready, security-hardened modular **Terraform (IaC)** blueprints for AWS and GCP clouds.
-
-[![Terraform](https://img.shields.io/badge/Terraform-1.7%2B-844FBA?style=flat-square&logo=terraform)](https://terraform.io)
-[![AWS](https://img.shields.io/badge/Provider-AWS-FF9900?style=flat-square&logo=amazon-aws)](https://aws.amazon.com)
-[![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?style=flat-square&logo=githubactions)](.github/workflows/terraform-lint.yml)
-[![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
-
-`#terraform` `#infrastructure-as-code` `#aws` `#eks` `#vpc` `#rds` `#devops` `#cloud-architecture`
+Reusable **Terraform** infrastructure modules for **AWS**, covering networking (`aws-vpc`), managed Kubernetes (`aws-eks`), and PostgreSQL (`aws-rds-postgres`).
 
 ---
 
-## Repository Structure
+## Repository structure
 
-```
-├── modules/
-│   ├── aws-vpc/             # Multi-AZ VPC, NAT Gateways, Public/Private subnets
-│   ├── aws-eks/             # Production EKS Cluster with Managed Node Groups
-│   └── aws-rds-postgres/    # Multi-AZ Encrypted PostgreSQL RDS instance
-├── .github/
-│   └── workflows/
-│       └── terraform-lint.yml # Automated format & validation CI pipeline
-└── README.md
+```text
+modules/
+├── aws-vpc/           # VPC, public/private subnets, IGW, single NAT Gateway, route tables
+├── aws-eks/           # EKS cluster, IAM roles, OIDC provider, managed node group
+└── aws-rds-postgres/  # Encrypted PostgreSQL RDS instance, subnet group, security group
 ```
 
-## Module Usage Example
+Each module targets **Terraform >= 1.7.0** and **hashicorp/aws >= 5.0** (declared in each module's `versions.tf`).
+
+## Modules overview
+
+### `modules/aws-vpc`
+- Provisions an `aws_vpc` with DNS support/hostnames enabled.
+- Creates public and private subnets across the provided `availability_zones` (ensure `length(availability_zones)` matches `length(public_subnet_cidrs)` and `length(private_subnet_cidrs)`).
+- Attaches an Internet Gateway for public subnets and a single NAT Gateway in the first public subnet for private egress.
+
+### `modules/aws-eks`
+- Creates an `aws_eks_cluster` with cluster IAM role, VPC config, and an `aws_iam_openid_connect_provider` for IRSA.
+- Provisions an `aws_eks_node_group` with configurable `instance_types`, `desired_size`, `min_size`, and `max_size`.
+
+### `modules/aws-rds-postgres`
+- Creates an encrypted `aws_db_instance` running PostgreSQL (default `engine_version = "16.1"`, `instance_class = "db.t4g.micro"`).
+- Defaults to `multi_az = false` and `skip_final_snapshot = true` for cost-effective staging/dev setups; set `multi_az = true` and `skip_final_snapshot = false` in production.
+
+## Quick Start
+
+Reference any module from your root Terraform configuration:
 
 ```hcl
 module "vpc" {
-  source              = "./modules/aws-vpc"
-  environment         = "production"
-  vpc_cidr            = "10.0.0.0/16"
-  availability_zones  = ["us-east-1a", "us-east-1b"]
-  public_subnet_cidrs = ["10.0.1.0/24", "10.0.2.0/24"]
-  private_subnet_cidrs= ["10.0.10.0/24", "10.0.20.0/24"]
+  source = "./modules/aws-vpc"
+
+  environment          = "staging"
+  vpc_cidr             = "10.0.0.0/16"
+  availability_zones   = ["eu-central-1a", "eu-central-1b"]
+  public_subnet_cidrs  = ["10.0.1.0/24", "10.0.2.0/24"]
+  private_subnet_cidrs = ["10.0.10.0/24", "10.0.20.0/24"]
 }
 
-module "eks" {
-  source         = "./modules/aws-eks"
-  cluster_name   = "prod-app-cluster"
-  subnet_ids     = module.vpc.private_subnet_ids
-  instance_types = ["t3.large"]
-  desired_size   = 3
-}
+module "postgres" {
+  source = "./modules/aws-rds-postgres"
 
-module "database" {
-  source          = "./modules/aws-rds-postgres"
-  identifier      = "prod-core-db"
-  vpc_id          = module.vpc.vpc_id
-  subnet_ids      = module.vpc.private_subnet_ids
-  master_password = var.db_password
+  identifier              = "app-staging-pg"
+  vpc_id                  = module.vpc.vpc_id
+  subnet_ids              = module.vpc.private_subnet_ids
+  master_password         = var.db_password
+  multi_az                = false
+  skip_final_snapshot     = true
 }
 ```
+
+## Local Validation
+
+Format and validate all modules locally without touching cloud state:
+
+```bash
+terraform fmt -check -recursive
+
+for dir in modules/*; do
+  terraform -chdir="$dir" init -backend=false -input=false
+  terraform -chdir="$dir" validate
+done
+```
+
+## License
+
+[MIT](LICENSE)
