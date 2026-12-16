@@ -1,5 +1,7 @@
 # tf-infra-modules
 
+[English](README.md) · [Українська](README.uk.md)
+
 > Production-ready, security-hardened modular **Terraform (IaC)** blueprints for AWS and GCP clouds.
 
 [![Terraform](https://img.shields.io/badge/Terraform-1.7%2B-844FBA?style=flat-square&logo=terraform)](https://terraform.io)
